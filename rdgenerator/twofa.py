@@ -196,6 +196,8 @@ def setup_view(request):
             return render(request, 'registration/twofa_setup.html', context)
         context['error'] = 'Code stimmt nicht. Uhrzeit von Handy und Server prüfen und erneut versuchen.'
     uri, secret = _otpauth_uri(user, device)
-    context['qr_svg'] = segno.make(uri, error='m').svg_inline(scale=5, dark='#000', light='#fff')
+    # PNG mit fester Pixelgroesse und weissem Rand (Ruhezone 4 Module); wird nicht per CSS verkleinert
+    context['qr_png'] = segno.make(uri, error='m').png_data_uri(scale=6, border=4, dark='#000', light='#fff')
+    context['otpauth_uri'] = uri
     context['secret'] = ' '.join(secret[i:i + 4] for i in range(0, len(secret), 4))
     return render(request, 'registration/twofa_setup.html', context)

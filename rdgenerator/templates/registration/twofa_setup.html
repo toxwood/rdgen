@@ -41,7 +41,8 @@
             <li>QR-Code scannen oder den Schlüssel von Hand eingeben.</li>
             <li>Den angezeigten 6-stelligen Code unten eintragen.</li>
         </ol>
-        <div class="qr">{{ qr_svg|safe }}</div>
+        <div class="qr"><img src="{{ qr_png }}" alt="QR-Code für die Authenticator-App"></div>
+        <p class="hint">Auf dem Handy: <a href="{{ otpauth_uri }}">direkt in der Authenticator-App öffnen</a></p>
         <p class="hint">Schlüssel: <code>{{ secret }}</code></p>
         <form method="post">{% csrf_token %}
             <input type="hidden" name="action" value="confirm">

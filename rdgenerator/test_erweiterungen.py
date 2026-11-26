@@ -216,7 +216,7 @@ class TwoFactorTests(TestCase):
         from django_otp.plugins.otp_totp.models import TOTPDevice
         self._login_pw(name)
         resp = self.client.get('/2fa/')
-        self.assertContains(resp, '<svg')
+        self.assertContains(resp, 'data:image/png;base64,')
         device = TOTPDevice.objects.get(user__username=name, confirmed=False)
         resp = self.client.post('/2fa/', {'action': 'confirm', 'code': self._totp(device)})
         self.assertContains(resp, '2FA ist eingerichtet')
