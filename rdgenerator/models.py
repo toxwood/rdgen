@@ -27,3 +27,16 @@ class AccessSetting(models.Model):
     @classmethod
     def set_mode(cls, mode):
         cls.objects.update_or_create(pk=1, defaults={'mode': mode})
+
+
+class ConfigTemplate(models.Model):
+    """Gespeicherte Formular-Vorlage (komplette Konfiguration als JSON), nur fuer Admins."""
+    name = models.CharField(max_length=100, unique=True)
+    data = models.JSONField(default=dict)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name

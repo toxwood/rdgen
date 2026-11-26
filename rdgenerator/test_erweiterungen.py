@@ -9,7 +9,7 @@ from unittest import mock
 
 from rdgenerator import versions
 from rdgenerator.forms import GenerateForm
-from rdgenerator.models import AccessSetting
+from rdgenerator.models import AccessSetting, ConfigTemplate
 
 
 @override_settings(REQUIRE_2FA_FOR_ADMINS=False)
@@ -309,3 +309,83 @@ class TwoFactorTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         resp = self.client.get(resp['Location'])
         self.assertTrue(resp['Location'].startswith('/login/'))
+
+
+@override_settings(REQUIRE_2FA_FOR_ADMINS=False, DEFAULT_SERVER='example.com', DEFAULT_KEY='MEINKEY',
+                   DEFAULT_API='https://rustdesk.example.com', DEFAULT_COMPNAME='', DEFAULT_APPNAME='')
+class TemplateTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user('admin', password='geheim-12345', is_staff=True)
+        self.user = User.objects.create_user('kunde', password='geheim-12345')
+
+    def _admin(self):
+        self.client.login(username='admin', password='geheim-12345')
+
+    def _save(self, name, data):
+        return self.client.post('/templates/save', data=json.dumps({'name': name, 'data': data}),
+                                content_type='application/json')
+
+    def test_builtin_profile_listed_and_partial(self):
+        self._admin()
+        items = self.client.get('/templates/list').json()['templates']
+        self.assertEqual(items[0]['id'], 'builtin')
+        self.assertIn('example.com', items[0]['name'])
+        tpl = self.client.get('/templates/get?id=builtin').json()
+        self.assertTrue(tpl['partial'])
+        self.assertEqual(tpl['data'], {'serverIP': 'example.com', 'key': 'MEINKEY',
+                                       'apiServer': 'https://rustdesk.example.com'})
+
+    @override_settings(DEFAULT_SERVER='', DEFAULT_KEY='', DEFAULT_API='')
+    def test_no_builtin_without_defaults(self):
+        self._admin()
+        self.assertEqual(self.client.get('/templates/list').json()['templates'], [])
+
+    def test_save_load_update_delete(self):
+        self._admin()
+        resp = self._save('Kunde A', {'serverIP': 'a.example', 'enableAudio': True,
+                                      'csrfmiddlewaretoken': 'x', 'sh_secret_field': 'geheim',
+                                      'kaputt': {'obj': 1}})
+        self.assertTrue(resp.json()['created'])
+        tid = resp.json()['id']
+        data = self.client.get('/templates/get?id=%d' % tid).json()['data']
+        self.assertEqual(data, {'serverIP': 'a.example', 'enableAudio': True})
+        self.assertFalse(self._save('Kunde A', {'serverIP': 'b.example'}).json()['created'])
+        self.assertEqual(ConfigTemplate.objects.get(pk=tid).data, {'serverIP': 'b.example'})
+        resp = self.client.post('/templates/delete', data=json.dumps({'id': tid}), content_type='application/json')
+        self.assertTrue(resp.json()['deleted'])
+        self.assertFalse(ConfigTemplate.objects.exists())
+
+    def test_validation(self):
+        self._admin()
+        self.assertEqual(self._save('', {'a': '1'}).status_code, 400)
+        self.assertEqual(self._save('x', 'kein dict').status_code, 400)
+        self.assertEqual(self.client.get('/templates/get?id=999').status_code, 404)
+
+    def test_non_admin_and_anonymous_blocked(self):
+        for path in ['/templates/list', '/templates/get?id=builtin']:
+            self.assertEqual(self.client.get(path).status_code, 403)
+        self.client.login(username='kunde', password='geheim-12345')
+        for path in ['/templates/list', '/templates/get?id=builtin']:
+            self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self._save('x', {'a': '1'}).status_code, 403)
+
+    @override_settings(REQUIRE_2FA_FOR_ADMINS=True)
+    def test_admin_without_2fa_blocked(self):
+        self._admin()
+        self.assertEqual(self.client.get('/templates/list').status_code, 403)
+
+    def test_save_requires_csrf(self):
+        c = Client(enforce_csrf_checks=True)
+        c.login(username='admin', password='geheim-12345')
+        resp = c.post('/templates/save', data=json.dumps({'name': 'x', 'data': {}}), content_type='application/json')
+        self.assertEqual(resp.status_code, 403)
+
+    def test_ui_only_for_admin(self):
+        AccessSetting.set_mode('users')
+        self._admin()
+        self.assertContains(self.client.get('/'), 'id="tplSelect"')
+        self.client.logout()
+        self.client.login(username='kunde', password='geheim-12345')
+        resp = self.client.get('/')
+        self.assertNotContains(resp, 'id="tplSelect"')
+        self.assertNotContains(resp, 'MEINKEY')

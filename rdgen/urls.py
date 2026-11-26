@@ -24,6 +24,7 @@ from django.contrib.auth.views import redirect_to_login
 from django.conf import settings
 from django_otp.admin import OTPAdminSite
 from rdgenerator import twofa
+from rdgenerator import template_views
 
 # Admin-Oberflaeche: Anmeldung immer ueber /login/ (mit 2FA); bei Pflicht-2FA nur mit bestaetigtem Code
 if settings.REQUIRE_2FA_FOR_ADMINS:
@@ -41,6 +42,10 @@ urlpatterns = [
     url(r'^logout/$', auth_views.LogoutView.as_view(), name='logout'),
     url(r'^admin/', admin.site.urls),
     url(r'^access_mode$', views.set_access_mode),
+    url(r'^templates/list$', template_views.list_templates),
+    url(r'^templates/get$', template_views.get_template),
+    url(r'^templates/save$', template_views.save_template),
+    url(r'^templates/delete$', template_views.delete_template),
     url(r'^$',views.generator_view),
     url(r'^generator',views.generator_view),
     url(r'^check_for_file',views.check_for_file),

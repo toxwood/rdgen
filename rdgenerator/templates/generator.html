@@ -639,6 +639,18 @@
                     <input type="file" id="fileInput" style="display:none;" accept=".json">
                     <button type="button" onclick="loadFormData()">Load Configuration</button>
                 </div>
+                {% if user.is_staff %}
+                <div class="template-section" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                    <label for="tplSelect">Vorlage:</label>
+                    <select id="tplSelect"><option value="">– wählen –</option></select>
+                    <button type="button" onclick="tplLoad()">Übernehmen</button>
+                    <button type="button" id="tplDeleteBtn" onclick="tplDelete()">Löschen</button>
+                    <span style="flex-basis:100%;height:0"></span>
+                    <input type="text" id="tplName" maxlength="100" placeholder="Name für neue Vorlage" style="min-width:12em">
+                    <button type="button" onclick="tplSave()">Aktuelle Werte als Vorlage speichern</button>
+                    <span id="tplStatus" style="flex-basis:100%;font-size:.9em"></span>
+                </div>
+                {% endif %}
             </div>
         </div>
         {% if form.iconfile.errors %}
@@ -1181,6 +1193,22 @@
                 document.getElementById("filenameError").textContent = "";
             }
 
+            const formData = await collectFormData();
+            const jsonData = JSON.stringify(formData, null, 2);
+            const blob = new Blob([jsonData], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = filename + ".json";
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // Sammelt alle Formularwerte (auch Icons als base64) – genutzt fuer Export und Vorlagen.
+        async function collectFormData() {
             const formData = {};
             const form = document.getElementById("myForm"); // Get the form element
 
@@ -1251,18 +1279,8 @@
                     formData[k] = carriedUnknownFields[k];
                 }
             }
-
-            const jsonData = JSON.stringify(formData, null, 2);
-            const blob = new Blob([jsonData], { type: "application/json" });
-            const url = URL.createObjectURL(blob);
-
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = filename + ".json";
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
+            delete formData.csrfmiddlewaretoken;
+            return formData;
         }
 
         async function readFileAsBase64(file) {
@@ -1298,6 +1316,149 @@
             banner.textContent = 'Warning: ignored invalid (non-text) values for: ' + keys.join(', ') + '. They were dropped.';
         }
 
+        // Uebernimmt ein Konfigurationsobjekt ins Formular – genutzt fuer Import und Vorlagen.
+        // partial=true laesst Felder, die nicht im Objekt stehen, unveraendert.
+        function applyFormData(formData, partial) {
+            if (!partial) {
+                carriedUnknownFields = {};
+            }
+            const skippedKeys = [];
+            for (const key in formData) {
+                // More robust selector: checks for name OR id
+                const elements = document.querySelectorAll(`[name="${key}"], [id="${key}"]`);
+
+                if (elements.length > 0) { // Check if any element(s) exist
+                    elements.forEach(element => { // Loop through all matching elements (important for radios)
+                        // Skip fossil values from old saves: objects (e.g. File
+                        // serialized as {}) coerce to "[object Object]" on
+                        // assignment, and that literal string is never legit.
+                        if ((typeof formData[key] === 'object' && formData[key] !== null) ||
+                            formData[key] === '[object Object]') {
+                            console.warn('loadFormData: ignoring invalid value for key "' + key + '"');
+                            if (!skippedKeys.includes(key)) {
+                                skippedKeys.push(key);
+                            }
+                            return;
+                        }
+                        if (element.type === 'radio') {
+                            if (element.value === String(formData[key])) { // Compare value, crucial for radios
+                                element.checked = true;
+                            } else {
+                                element.checked = false; // Uncheck others in the group
+                            }
+                        } else if (element.type === 'checkbox') {
+                            element.checked = formData[key];
+                        } else if (element.type !== 'file') {
+                            element.value = formData[key];
+                        }
+
+                        // Handle image previews (as before)
+                        if (key === 'iconfile' && formData[key]) {
+                            document.getElementById('id_iconbase64').value = formData[key];
+                            document.getElementById('icon-preview').innerHTML = `<img src="${formData[key]}" style="max-width: 300px; max-height: 60px;">`;
+                        }
+                        if (key === 'logofile' && formData[key]) {
+                            document.getElementById('id_logobase64').value = formData[key];
+                            document.getElementById('logo-preview').innerHTML = `<img src="${formData[key]}" style="max-width: 300px; max-height: 60px;">`;
+                        }
+                        if (key === 'privacyfile' && formData[key]) {
+                            document.getElementById('id_privacybase64').value = formData[key];
+                            document.getElementById('privacy-preview').innerHTML = `<img src="${formData[key]}" style="max-width: 300px; max-height: 60px;">`;
+                        }
+                    });
+                } else {
+                    // Unknown key (e.g. from another form version): carry
+                    // scalars over so a later save does not lose them.
+                    const v = formData[key];
+                    if (['string', 'number', 'boolean'].includes(typeof v)) {
+                        carriedUnknownFields[key] = v;
+                    }
+                }
+            }
+            showLoadWarnings(skippedKeys);
+            document.querySelectorAll('input[type="color"][data-color-for]').forEach(syncThemeColorFromText);
+            const loadedTheme = document.getElementById('id_theme');
+            const previewWin = document.getElementById('theme-live');
+            if (previewWin && loadedTheme &&
+                (loadedTheme.value === 'light' || loadedTheme.value === 'dark')) {
+                previewWin.dataset.mode = loadedTheme.value;
+            }
+            updateThemeLive();
+            renderAdvList();
+        }
+
+        {% if user.is_staff %}
+        // ── Vorlagen (nur Admins) ─────────────────────────────────────
+        function tplCsrf() {
+            const el = document.querySelector('#myForm [name=csrfmiddlewaretoken]');
+            return el ? el.value : '';
+        }
+        function tplStatus(msg, bad) {
+            const el = document.getElementById('tplStatus');
+            el.textContent = msg;
+            el.style.color = bad ? '#c62828' : '';
+        }
+        async function tplRefresh(selectId) {
+            const sel = document.getElementById('tplSelect');
+            try {
+                const resp = await fetch('/templates/list', {credentials: 'same-origin'});
+                const json = await resp.json();
+                if (!resp.ok) { tplStatus(json.error || 'Vorlagen nicht ladbar.', true); return; }
+                sel.innerHTML = '<option value="">– wählen –</option>';
+                json.templates.forEach(function (t) {
+                    const o = document.createElement('option');
+                    o.value = t.id;
+                    o.textContent = t.name + (t.builtin ? ' – Standard' : '');
+                    o.dataset.builtin = t.builtin ? '1' : '';
+                    sel.appendChild(o);
+                });
+                if (selectId !== undefined) { sel.value = String(selectId); }
+            } catch (e) {
+                tplStatus('Vorlagen nicht ladbar.', true);
+            }
+        }
+        async function tplLoad() {
+            const id = document.getElementById('tplSelect').value;
+            if (!id) { tplStatus('Bitte eine Vorlage wählen.', true); return; }
+            const resp = await fetch('/templates/get?id=' + encodeURIComponent(id), {credentials: 'same-origin'});
+            const json = await resp.json();
+            if (!resp.ok) { tplStatus(json.error || 'Fehler beim Laden.', true); return; }
+            applyFormData(json.data, json.partial);
+            tplStatus('Vorlage „' + json.name + '“ übernommen.');
+        }
+        async function tplSave() {
+            const name = document.getElementById('tplName').value.trim();
+            if (!name) { tplStatus('Bitte einen Namen eingeben.', true); return; }
+            const data = await collectFormData();
+            const resp = await fetch('/templates/save', {
+                method: 'POST', credentials: 'same-origin',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': tplCsrf()},
+                body: JSON.stringify({name: name, data: data})
+            });
+            const json = await resp.json();
+            if (!resp.ok) { tplStatus(json.error || 'Fehler beim Speichern.', true); return; }
+            tplStatus('Vorlage „' + json.name + '“ ' + (json.created ? 'gespeichert.' : 'aktualisiert.'));
+            document.getElementById('tplName').value = '';
+            tplRefresh(json.id);
+        }
+        async function tplDelete() {
+            const sel = document.getElementById('tplSelect');
+            const opt = sel.options[sel.selectedIndex];
+            if (!sel.value) { tplStatus('Bitte eine Vorlage wählen.', true); return; }
+            if (opt.dataset.builtin) { tplStatus('Die Standard-Vorlage kommt aus der Server-Konfiguration und lässt sich hier nicht löschen.', true); return; }
+            const resp = await fetch('/templates/delete', {
+                method: 'POST', credentials: 'same-origin',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': tplCsrf()},
+                body: JSON.stringify({id: sel.value})
+            });
+            const json = await resp.json();
+            if (!resp.ok) { tplStatus(json.error || 'Fehler beim Löschen.', true); return; }
+            tplStatus('Vorlage „' + opt.textContent + '“ gelöscht.');
+            tplRefresh();
+        }
+        document.addEventListener('DOMContentLoaded', function () { tplRefresh(); });
+        {% endif %}
+
         function loadFormData() {
             const fileInput = document.getElementById("fileInput");
             fileInput.click();
@@ -1309,70 +1470,7 @@
                     reader.onload = (e) => {
                         try {
                             const formData = JSON.parse(e.target.result);
-                            carriedUnknownFields = {};
-                            const skippedKeys = [];
-                            for (const key in formData) {
-                                // More robust selector: checks for name OR id
-                                const elements = document.querySelectorAll(`[name="${key}"], [id="${key}"]`);
-
-                                if (elements.length > 0) { // Check if any element(s) exist
-                                    elements.forEach(element => { // Loop through all matching elements (important for radios)
-                                        // Skip fossil values from old saves: objects (e.g. File
-                                        // serialized as {}) coerce to "[object Object]" on
-                                        // assignment, and that literal string is never legit.
-                                        if ((typeof formData[key] === 'object' && formData[key] !== null) ||
-                                            formData[key] === '[object Object]') {
-                                            console.warn('loadFormData: ignoring invalid value for key "' + key + '"');
-                                            if (!skippedKeys.includes(key)) {
-                                                skippedKeys.push(key);
-                                            }
-                                            return;
-                                        }
-                                        if (element.type === 'radio') {
-                                            if (element.value === String(formData[key])) { // Compare value, crucial for radios
-                                                element.checked = true;
-                                            } else {
-                                                element.checked = false; // Uncheck others in the group
-                                            }
-                                        } else if (element.type === 'checkbox') {
-                                            element.checked = formData[key];
-                                        } else if (element.type !== 'file') {
-                                            element.value = formData[key];
-                                        }
-
-                                        // Handle image previews (as before)
-                                        if (key === 'iconfile' && formData[key]) {
-                                            document.getElementById('id_iconbase64').value = formData[key];
-                                            document.getElementById('icon-preview').innerHTML = `<img src="${formData[key]}" style="max-width: 300px; max-height: 60px;">`;
-                                        }
-                                        if (key === 'logofile' && formData[key]) {
-                                            document.getElementById('id_logobase64').value = formData[key];
-                                            document.getElementById('logo-preview').innerHTML = `<img src="${formData[key]}" style="max-width: 300px; max-height: 60px;">`;
-                                        }
-                                        if (key === 'privacyfile' && formData[key]) {
-                                            document.getElementById('id_privacybase64').value = formData[key];
-                                            document.getElementById('privacy-preview').innerHTML = `<img src="${formData[key]}" style="max-width: 300px; max-height: 60px;">`;
-                                        }
-                                    });
-                                } else {
-                                    // Unknown key (e.g. from another form version): carry
-                                    // scalars over so a later save does not lose them.
-                                    const v = formData[key];
-                                    if (['string', 'number', 'boolean'].includes(typeof v)) {
-                                        carriedUnknownFields[key] = v;
-                                    }
-                                }
-                            }
-                            showLoadWarnings(skippedKeys);
-                            document.querySelectorAll('input[type="color"][data-color-for]').forEach(syncThemeColorFromText);
-                            const loadedTheme = document.getElementById('id_theme');
-                            const previewWin = document.getElementById('theme-live');
-                            if (previewWin && loadedTheme &&
-                                (loadedTheme.value === 'light' || loadedTheme.value === 'dark')) {
-                                previewWin.dataset.mode = loadedTheme.value;
-                            }
-                            updateThemeLive();
-                            renderAdvList();
+                            applyFormData(formData, false);
                         } catch (error) {
                             alert("Error loading data. Invalid JSON file.");
                         }
