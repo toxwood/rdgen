@@ -188,3 +188,12 @@ class PlatformAndDefaultsTests(TestCase):
         self.assertEqual(form.fields['serverIP'].initial, settings.DEFAULT_SERVER)
         self.assertEqual(form.fields['apiServer'].initial, settings.DEFAULT_API)
         self.assertEqual(form.fields['key'].initial, settings.DEFAULT_KEY)
+
+
+class ProxyHostTests(TestCase):
+    @override_settings(USE_X_FORWARDED_HOST=False, ALLOWED_HOSTS=['rdgen.example.com'])
+    def test_duplicate_forwarded_host_ignored(self):
+        AccessSetting.set_mode('public')
+        resp = self.client.get('/', HTTP_HOST='rdgen.example.com',
+                               HTTP_X_FORWARDED_HOST='rdgen.example.com, rdgen.example.com')
+        self.assertEqual(resp.status_code, 200)

@@ -95,9 +95,12 @@ CSRF_TRUSTED_ORIGINS = _env_list('CSRF_TRUSTED_ORIGINS')
 # Betrieb hinter einem HTTPS-Reverse-Proxy (z. B. Apache mit X-Forwarded-Proto)
 if os.environ.get('BEHIND_PROXY', 'False').lower() in ['true', '1', 't', 'yes']:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-    USE_X_FORWARDED_HOST = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+# X-Forwarded-Host nur auswerten, wenn der Proxy den Host-Header NICHT durchreicht.
+# Apache mit "ProxyPreserveHost On" reicht ihn durch und haengt X-Forwarded-Host selbst an;
+# zusammen mit "RequestHeader set X-Forwarded-Host" entsteht sonst "host, host" -> Fehler 400.
+USE_X_FORWARDED_HOST = os.environ.get('USE_X_FORWARDED_HOST', 'False').lower() in ['true', '1', 't', 'yes']
 
 # Application definition
 

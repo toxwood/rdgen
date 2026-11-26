@@ -9,7 +9,7 @@ Alle Änderungen sind lokal, nichts ist gepusht. Sicherungen der Originaldateien
 
 | Bereich | Datei | Änderung |
 |---|---|---|
-| Proxy-Betrieb | `rdgen/settings.py` | `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` aus Umgebungsvariablen. Mit `BEHIND_PROXY=true` werden `X-Forwarded-Proto/Host` ausgewertet und Cookies nur über HTTPS gesendet. |
+| Proxy-Betrieb | `rdgen/settings.py` | `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` aus Umgebungsvariablen. Mit `BEHIND_PROXY=true` wird `X-Forwarded-Proto` ausgewertet und Cookies gehen nur über HTTPS. `X-Forwarded-Host` wird nur mit `USE_X_FORWARDED_HOST=true` ausgewertet (bei Apache mit `ProxyPreserveHost On` nicht nötig). |
 | CSRF-Schutz | `rdgen/settings.py`, `views.py`, `api_views.py` | Die CSRF-Middleware war im Original abgeschaltet. Sie ist wieder aktiv. Ausgenommen sind nur die Rückmeldungen der Build-Runner (`/updategh`, `/save_custom_client`, `/cleanzip`) und `/api/generate` (dort schützt der Token). |
 | Zugriff und Freigabe | `models.py`, Migration `0003_accesssetting.py`, `views.py`, `urls.py`, `templates/registration/login.html`, `generator.html` | Drei Modi: **Nur Admin** (Standard, nur Konten mit Admin-Recht), **Angemeldete Nutzer**, **Öffentlich**. Der Admin schaltet oben auf der Generator-Seite unter „Freigabe“ um, die Einstellung wird in der Datenbank gespeichert. Neue Seiten: `/login/`, `/logout/`, `/admin/` (Nutzerverwaltung), `/access_mode` (Umschalten, nur Admin). |
 | Host/Key nur für Admin | `forms.py`, `views.py` | Die Vorgaben (Host, Key, API, Firmen- und App-Name) werden nur für Admins vorausgefüllt. Freigegebene Nutzer sehen leere Felder und tragen ihren eigenen Server ein. |
@@ -22,13 +22,15 @@ Alle Änderungen sind lokal, nichts ist gepusht. Sicherungen der Originaldateien
 | Datenbank | `rdgen/settings.py`, `Dockerfile`, `docker-compose.yml` | `DB_PATH` legt die Datenbank (mit den Nutzerkonten) in ein Volume. Migrationen laufen beim Containerstart. |
 | Patch-Quellen | alle `generator-*.yml`, `sh-generator-windows.yml` | Patches und `printer-adapter` kommen aus dem eigenen Fork (`github.repository`, `github.ref_name`) statt vom master-Branch von bryangerlach. |
 | Eigene Runner | `generator-linux.yml`, `generator-android.yml` | Repo-Variablen `RUNNER_LINUX` und `RUNNER_ANDROID` (Runner-Label). Leer bedeutet GitHub-Runner wie bisher. Bei Linux wandern nur die x86_64-Jobs, aarch64 bleibt bei GitHub. |
-| Tests | `rdgenerator/test_erweiterungen.py`, `rdgenerator/tests.py` | 25 neue Tests für Zugriffsmodi, Versionen, Token, CSRF, `/startgh`, Plattformen und Vorgaben. Im vorhandenen `tests.py` wird für einen Test der öffentliche Modus gesetzt, weil der Generator jetzt standardmäßig geschützt ist. |
+| Tests | `rdgenerator/test_erweiterungen.py`, `rdgenerator/tests.py` | 26 neue Tests für Zugriffsmodi, Versionen, Token, CSRF, Proxy-Host, `/startgh`, Plattformen und Vorgaben. Im vorhandenen `tests.py` wird für einen Test der öffentliche Modus gesetzt, weil der Generator jetzt standardmäßig geschützt ist. |
 
 ## Umgebungsvariablen (neu)
 
 | Variable | Beispiel | Bedeutung |
 |---|---|---|
 | `BEHIND_PROXY` | `true` | Betrieb hinter Apache mit HTTPS |
+| `USE_X_FORWARDED_HOST` | `false` | nur setzen, wenn der Proxy den Host-Header nicht durchreicht |
+| `DEBUG` | `false` | im Betrieb immer aus, die Fehlerseite zeigt sonst Einstellungen und Cookies |
 | `ALLOWED_HOSTS` | `rdgen.example.com 192.168.1.10 localhost 127.0.0.1` | erlaubte Hostnamen |
 | `CSRF_TRUSTED_ORIGINS` | `https://rdgen.example.com` | öffentliche Adresse mit Schema |
 | `GENERATOR_ACCESS_DEFAULT` | `admin` | Zugriff bis zur ersten Umschaltung auf der Seite (`admin`, `users`, `public`) |
@@ -52,10 +54,13 @@ Zufallswerte erzeugen: `python3 -c 'import secrets; print(secrets.token_hex(50))
 3. **Secrets im Fork** (*Settings → Secrets and variables → Actions*): `GENURL=https://rdgen.example.com`, `ZIP_PASSWORD=<Zufallswert>`.
 4. **Container:** Repo auf die VM klonen, in `docker-compose.yml` alle `BITTE_AENDERN`-Werte, `GHUSER`, `GHBEARER` und `DEFAULT_KEY` setzen.
    ```
-   mkdir -p data exe png temp_zips && sudo chown 1000:1000 data exe png temp_zips
+   mkdir -p data exe png temp_zips
+   sudo chown -R 1000:1000 data exe png temp_zips   # Container laeuft als UID 1000
+   sudo chmod -R a+rX .                             # Quelltext fuer den Container lesbar
    docker compose up -d --build
    docker compose exec rdgen python manage.py createsuperuser
    ```
+   Ohne `chown` scheitern Datenbank und Uploads mit „Permission denied“, ohne `chmod a+rX` kann der Container eingeschränkt lesbare Dateien nicht laden (in der Praxis am 26.11.2026 beides nötig).
 5. **Reverse-Proxy:** vHost `rdgen.example.com` mit Zertifikat:
    ```
    ProxyPreserveHost On
@@ -64,8 +69,8 @@ Zufallswerte erzeugen: `python3 -c 'import secrets; print(secrets.token_hex(50))
    ProxyPassReverse / http://192.168.1.10:8000/
    RequestHeader set X-Forwarded-Proto "https"
    RequestHeader set X-Forwarded-Port "443"
-   RequestHeader set X-Forwarded-Host "rdgen.example.com"
    ```
+   Keine Zeile `RequestHeader set X-Forwarded-Host` setzen: Apache hängt den Header bei `ProxyPass` selbst an, doppelt ergibt er „rdgen.example.com, rdgen.example.com“ und Django antwortet mit Fehler 400 (DisallowedHost).
 6. **Webverwaltung** (*ClientBuild → Settings*): rdgen API-Base `https://rdgen.example.com` (oder intern `http://192.168.1.10:8000`), rdgen API-Token wie `RDGEN_API_TOKEN`. Die Felder für den Client Builder (DVForge) bleiben leer.
 
 Hinweis: `/admin/` funktioniert, ist aber ohne Stylesheets, weil gunicorn keine statischen Dateien ausliefert. Für die Nutzerverwaltung reicht `createsuperuser`.
@@ -84,7 +89,7 @@ Die eigenen Runner sind ungetestet. Den ersten Build sollte man auf GitHub-Runne
 ## Durchgeführte Tests (lokal, 26.11.2026)
 
 - `python manage.py check`: keine Probleme
-- `python manage.py test`: 37 Tests (12 vorhandene, 25 neue) bestanden, offline und mit produktionsnahen Umgebungsvariablen
+- `python manage.py test`: 38 Tests (12 vorhandene, 26 neue) bestanden, offline und mit produktionsnahen Umgebungsvariablen
 - `makemigrations --check`: Migration passt zum Modell
 - Abruf der echten GitHub-Releases konnte in der Testumgebung nicht geprüft werden (GitHub dort gesperrt). Getestet ist die Auswertung mit nachgebildeten Antworten und die Ersatzliste.
 - Manueller Ablauf mit `runserver` hinter simuliertem Proxy (`X-Forwarded-Proto: https`): Weiterleitung zum Login, Anmeldung, Formular sichtbar, fremde Origin abgelehnt (403), fremder Host abgelehnt (400)
