@@ -105,6 +105,9 @@ class GeneratorViewTests(TestCase):
         os.chdir(tmp.name)
         self.addCleanup(tmp.cleanup)
         self.addCleanup(os.chdir, cwd)
+        # Generator ist standardmaessig nur fuer Admins: fuer diesen Test freigeben
+        from rdgenerator.models import AccessSetting
+        AccessSetting.set_mode('public')
 
     def test_workflow_downloads_zip_from_genurl(self):
         github = mock.Mock(status_code=200)

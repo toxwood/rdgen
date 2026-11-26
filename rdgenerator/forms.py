@@ -2,7 +2,10 @@ import logging
 import re
 
 from django import forms
+from django.conf import settings as _settings
 from PIL import Image
+
+from .versions import version_choices, latest_version
 
 logger = logging.getLogger(__name__)
 
@@ -16,11 +19,14 @@ UNSAFE_NAME_CHARS = re.compile(r'[&\\|\'"$`\r\n]')
 # only ever forward a canonical #RRGGBB (blank means "stock RustDesk colour").
 HEX_COLOR_RE = re.compile(r'^#?[0-9A-Fa-f]{6}$')
 
+PLATFORM_LABELS = [('windows','Windows 64Bit'),('windows-x86','Windows 32Bit'),('linux','Linux'),('android','Android'),('macos','macOS')]
+
 class GenerateForm(forms.Form):
     sh_secret_field = forms.CharField(required=False)
     #Platform
-    platform = forms.ChoiceField(choices=[('windows','Windows 64Bit'),('windows-x86','Windows 32Bit'),('linux','Linux'),('android','Android'),('macos','macOS')], initial='windows')
-    version = forms.ChoiceField(choices=[('master','nightly'),('1.5.3','1.5.3'),('1.5.1','1.5.1'),('1.5.0','1.5.0')], initial='1.5.3')
+    platform = forms.ChoiceField(choices=[c for c in PLATFORM_LABELS if c[0] in _settings.ALLOWED_PLATFORMS], initial=_settings.ALLOWED_PLATFORMS[0])
+    # Choices werden in __init__ aus den aktuellen GitHub-Releases gesetzt
+    version = forms.ChoiceField(choices=[('master','nightly')], initial='master')
     help_text="'master' is the development version (nightly build) with the latest features but may be less stable"
     delayFix = forms.BooleanField(initial=True, required=False)
 
@@ -125,6 +131,18 @@ class GenerateForm(forms.Form):
     #custom added features
     xOffline = forms.BooleanField(initial=False, required=False)
     removeNewVersionNotif = forms.BooleanField(initial=False, required=False)
+
+    def __init__(self, *args, with_defaults=False, **kwargs):
+        """with_defaults=True fuellt Host, Key, API und Branding vor (nur fuer Admins)."""
+        super().__init__(*args, **kwargs)
+        self.fields['version'].choices = version_choices()
+        self.fields['version'].initial = latest_version()
+        if with_defaults:
+            self.fields['serverIP'].initial = _settings.DEFAULT_SERVER
+            self.fields['key'].initial = _settings.DEFAULT_KEY
+            self.fields['apiServer'].initial = _settings.DEFAULT_API
+            self.fields['compname'].initial = _settings.DEFAULT_COMPNAME
+            self.fields['appname'].initial = _settings.DEFAULT_APPNAME
 
     def clean_iconfile(self):
         logger.info("checking icon")

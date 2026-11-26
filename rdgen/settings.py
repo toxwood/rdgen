@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.0/ref/settings/
 """
 import os
+import re
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -31,6 +32,38 @@ REPONAME = os.environ.get("REPONAME", 'rdgen')
 SH_SECRET = os.environ.get('SH_SECRET', 'secret')
 # "json": one JSON object per log line; anything else: the message alone, as before
 LOG_FORMAT = os.environ.get("LOG_FORMAT", "text")
+
+# --- Eigene Erweiterungen ---------------------------------------
+def _env_list(name, default=''):
+    """Liest eine durch Kommas oder Leerzeichen getrennte Liste aus der Umgebung."""
+    return [v for v in re.split(r'[\s,]+', os.environ.get(name, default)) if v]
+
+# Vorgabewerte fuer das Formular (werden nur vorausgefuellt, nicht erzwungen)
+DEFAULT_SERVER = os.environ.get('DEFAULT_SERVER', '')
+DEFAULT_KEY = os.environ.get('DEFAULT_KEY', '')
+DEFAULT_API = os.environ.get('DEFAULT_API', '')
+DEFAULT_COMPNAME = os.environ.get('DEFAULT_COMPNAME', '')
+DEFAULT_APPNAME = os.environ.get('DEFAULT_APPNAME', '')
+# Im Formular und in der API erlaubte Plattformen
+ALL_PLATFORMS = ['windows', 'windows-x86', 'linux', 'android', 'macos']
+ALLOWED_PLATFORMS = [p for p in _env_list('ALLOWED_PLATFORMS', ' '.join(ALL_PLATFORMS)) if p in ALL_PLATFORMS] or ALL_PLATFORMS
+# Gemeinsamer Token fuer /api/generate (Authorization: Bearer <Token>), leer = keine Pruefung
+RDGEN_API_TOKEN = os.environ.get('RDGEN_API_TOKEN', '')
+# Zugriff auf das Webformular. Der Admin schaltet ihn auf der Seite um, dieser Wert gilt nur
+# bis zur ersten Umschaltung: admin = nur Admins (is_staff), users = alle angemeldeten Nutzer,
+# public = jeder. Nutzer per "python manage.py createsuperuser" anlegen.
+GENERATOR_ACCESS_DEFAULT = os.environ.get('GENERATOR_ACCESS_DEFAULT', 'admin')
+if GENERATOR_ACCESS_DEFAULT not in ('admin', 'users', 'public'):
+    GENERATOR_ACCESS_DEFAULT = 'admin'
+# RustDesk-Versionen im Formular: aktuellste + die letzten (COUNT-1) stabilen Releases
+RUSTDESK_VERSION_COUNT = int(os.environ.get('RUSTDESK_VERSION_COUNT', '4'))
+RUSTDESK_VERSION_CACHE_SECONDS = int(os.environ.get('RUSTDESK_VERSION_CACHE_SECONDS', str(6 * 3600)))
+RUSTDESK_FALLBACK_VERSIONS = _env_list('RUSTDESK_FALLBACK_VERSIONS', '1.5.3 1.5.1 1.5.0')
+# true = GitHub nicht abfragen, nur die Ersatzliste nutzen (z. B. ohne Internet oder in Tests)
+RUSTDESK_VERSIONS_OFFLINE = os.environ.get('RUSTDESK_VERSIONS_OFFLINE', 'False').lower() in ['true', '1', 't', 'yes']
+LOGIN_URL = '/login/'
+LOGIN_REDIRECT_URL = '/'
+LOGOUT_REDIRECT_URL = '/login/'
 
 LOGGING = {
     "version": 1,
@@ -57,8 +90,14 @@ MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 DEBUG_ENV = os.environ.get("DEBUG", "False")
 DEBUG = DEBUG_ENV.lower() in ['true', '1', 't']
 
-ALLOWED_HOSTS = ['*']
-#CSRF_TRUSTED_ORIGINS = os.getenv('CSRF_TRUSTED_ORIGINS', '').split()
+ALLOWED_HOSTS = _env_list('ALLOWED_HOSTS', '*')
+CSRF_TRUSTED_ORIGINS = _env_list('CSRF_TRUSTED_ORIGINS')
+# Betrieb hinter einem HTTPS-Reverse-Proxy (z. B. Apache mit X-Forwarded-Proto)
+if os.environ.get('BEHIND_PROXY', 'False').lower() in ['true', '1', 't', 'yes']:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    USE_X_FORWARDED_HOST = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 # Application definition
 
@@ -76,7 +115,7 @@ MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
-    #'django.middleware.csrf.CsrfViewMiddleware',
+    'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
@@ -109,7 +148,8 @@ WSGI_APPLICATION = 'rdgen.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        # Pfad per DB_PATH aenderbar (z. B. /opt/rdgen/data/db.sqlite3 fuer ein Docker-Volume)
+        'NAME': os.environ.get('DB_PATH', str(BASE_DIR / 'db.sqlite3')),
         'OPTIONS': {
             # WAL mode allows concurrent readers plus one writer without
             # blocking readers, which is important when multiple GitHub

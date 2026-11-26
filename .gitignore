@@ -5,3 +5,7 @@ gunicorn.conf
 *.zip
 *.png
 *.zip
+# Eigene Erweiterungen
+data/
+exe/
+temp_zips/

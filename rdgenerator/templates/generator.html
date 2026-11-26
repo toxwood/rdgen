@@ -612,7 +612,24 @@
 </head>
 <body>
     <h1><i class="fas fa-cogs"></i> RustDesk Custom Client Builder</h1>
+    <div class="access-bar" style="display:flex;justify-content:flex-end;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 8px 0;">
+    {% if user.is_staff %}
+        <form action="/access_mode" method="post" style="display:flex;gap:6px;align-items:center;">{% csrf_token %}
+            <label for="access_mode_select">Freigabe:</label>
+            <select name="mode" id="access_mode_select">
+                {% for value, label in access_modes %}<option value="{{ value }}"{% if value == access_mode %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            <button type="submit">Übernehmen</button>
+        </form>
+    {% endif %}
+    {% if user.is_authenticated %}
+        <form action="/logout/" method="post" style="margin:0;">{% csrf_token %}<span>{{ user.username }}</span> <button type="submit">Abmelden</button></form>
+    {% else %}
+        <a href="/login/?next=/">Anmelden</a>
+    {% endif %}
+    </div>
     <form id="myForm" action="/generator" method="post" enctype="multipart/form-data">
+        {% csrf_token %}
         <div class="save-load-section-container">
             <div class="section">
                 <h2 id="saveLoadTitle">Save/Load Configuration <i class="fas fa-chevron-down"></i></h2>  
@@ -633,24 +650,32 @@
         <div class="platform">
             <h2><i class="fas fa-desktop"></i> Select Platform</h2>
                 <div class="platform-icons">
+                    {% if "windows" in allowed_platforms %}
                     <span class="fa-stack fa-lg">
                         <i class="fab fa-windows  fa-stack-2x platform-icon active" data-platform="windows"></i>
                         <strong class="fa-stack-1x text-64">64</strong>
                     </span>
+                    {% endif %}
+                    {% if "windows-x86" in allowed_platforms %}
                     <span class="fa-stack fa-lg">
                         <i class="fab fa-windows  fa-stack-2x platform-icon" data-platform="windows-x86"></i>
                         <strong class="fa-stack-1x text-32">32</strong>
                     </span>
+                    {% endif %}
+                    {% if "linux" in allowed_platforms %}
                     <i class="fab fa-linux platform-icon" data-platform="linux"></i>
+                    {% endif %}
+                    {% if "android" in allowed_platforms %}
                     <i class="fab fa-android platform-icon" data-platform="android"></i>
+                    {% endif %}
+                    {% if "macos" in allowed_platforms %}
                     <i class="fab fa-apple platform-icon" data-platform="macos"></i>
+                    {% endif %}
                 </div>
                 <select name="platform" id="id_platform">
-                    <option value="windows" selected>Windows 64Bit</option>
-                    <option value="windows-x86">Windows 32Bit</option>
-                    <option value="linux">Linux</option>
-                    <option value="android">Android</option>
-                    <option value="macos">macOS</option>
+                    {% for value, label in form.fields.platform.choices %}
+                    <option value="{{ value }}"{% if forloop.first %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
                 </select>
                 <label for="{{ form.version.id_for_label }}">Rustdesk Version:</label>
                 {{ form.version }}

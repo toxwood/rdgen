@@ -1,15 +1,17 @@
+import hmac
 import json
 import os
 import re
+from django.views.decorators.csrf import csrf_exempt
 from django.http import JsonResponse
 from django.conf import settings as _settings
 from .forms import HEX_COLOR_RE
+from .versions import api_version_values, latest_version
 from .views import generate_custom_client, get_full_url, _get_run_status, _UUID_RE
 
 
 # Field validation constraints (mirrored from GenerateForm)
-PLATFORM_CHOICES = ['windows', 'windows-x86', 'linux', 'android', 'macos']
-VERSION_CHOICES = ['master', '1.5.3', '1.5.1', '1.5.0']
+PLATFORM_CHOICES = list(_settings.ALLOWED_PLATFORMS)
 DIRECTION_CHOICES = ['incoming', 'outgoing', 'both']
 INSTALLATION_CHOICES = ['installationY', 'installationN']
 SETTINGS_CHOICES = ['settingsY', 'settingsN']
@@ -60,7 +62,7 @@ def validate_generate_params(data):
     # Choice fields
     choice_validations = {
         'platform': (PLATFORM_CHOICES, 'windows'),
-        'version': (VERSION_CHOICES, '1.5.3'),
+        'version': (api_version_values(), latest_version()),
         'direction': (DIRECTION_CHOICES, 'both'),
         'installation': (INSTALLATION_CHOICES, 'installationY'),
         'settings': (SETTINGS_CHOICES, 'settingsY'),
@@ -127,6 +129,18 @@ def validate_generate_params(data):
     return cleaned, errors
 
 
+def _api_token_ok(request):
+    """Prueft den Bearer-Token, falls RDGEN_API_TOKEN gesetzt ist."""
+    expected = _settings.RDGEN_API_TOKEN
+    if not expected:
+        return True
+    header = request.META.get('HTTP_AUTHORIZATION', '')
+    if not header.startswith('Bearer '):
+        return False
+    return hmac.compare_digest(header[7:].strip().encode(), expected.encode())
+
+
+@csrf_exempt
 def api_generate(request):
     """
     POST /api/generate
@@ -138,6 +152,8 @@ def api_generate(request):
     """
     if request.method != 'POST':
         return JsonResponse({"success": False, "error": "Method not allowed. Use POST."}, status=405)
+    if not _api_token_ok(request):
+        return JsonResponse({"success": False, "error": "Unauthorized"}, status=401)
 
     try:
         data = json.loads(request.body)
@@ -203,7 +219,7 @@ def api_generate(request):
             data['platform'] = override_platform
 
     # Optional version override, mirroring the optional platform override.
-    # Any value must be one of VERSION_CHOICES.
+    # Any value must be one of api_version_values().
     VERSION_OVERRIDE_KEYS = (
         'version', 'set_version', 'setVersion', 'version_override',
         'override_version', 'versionOverride', 'overrideVersion',
@@ -217,7 +233,7 @@ def api_generate(request):
             break
     if override_version is None:
         for key, value in request.GET.items():
-            if isinstance(value, str) and value in VERSION_CHOICES:
+            if isinstance(value, str) and value in api_version_values():
                 override_version = value
                 break
     if override_version is None and isinstance(data, dict):
@@ -230,7 +246,7 @@ def api_generate(request):
         for key, value in data.items():
             if key == 'version':
                 continue
-            if not isinstance(value, str) or value not in VERSION_CHOICES:
+            if not isinstance(value, str) or value not in api_version_values():
                 continue
             key_l = str(key).lower()
             if not ('version' in key_l or 'ver' in key_l or 'set' in key_l
@@ -240,11 +256,11 @@ def api_generate(request):
             break
 
     if override_version is not None:
-        if override_version not in VERSION_CHOICES:
+        if override_version not in api_version_values():
             return JsonResponse({
                 "success": False,
                 "error": "Validation errors",
-                "details": {"version": f"Invalid choice. Must be one of: {VERSION_CHOICES}"}
+                "details": {"version": f"Invalid choice. Must be one of: {api_version_values()}"}
             }, status=400)
         if isinstance(data, dict):
             data = dict(data)

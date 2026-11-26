@@ -19,6 +19,38 @@ from .advanced_keys import ADVANCED_KEYS
 from .models import GithubRun
 from PIL import Image
 from urllib.parse import quote
+from django.views.decorators.csrf import csrf_exempt
+from django.contrib.auth.views import redirect_to_login
+from django.shortcuts import redirect
+from .models import AccessSetting, ACCESS_MODES
+
+
+def _generator_access(view):
+    """Prueft den Zugriffsmodus: admin = nur Admins, users = angemeldete Nutzer, public = alle."""
+    def wrapper(request, *args, **kwargs):
+        mode = AccessSetting.current_mode()
+        user = request.user
+        if mode == 'public' or (user.is_authenticated and (mode == 'users' or user.is_staff)):
+            return view(request, *args, **kwargs)
+        if not user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        return HttpResponseForbidden("Der Generator ist derzeit nur für den Administrator freigegeben.")
+    wrapper.__name__ = view.__name__
+    wrapper.__doc__ = view.__doc__
+    return wrapper
+
+
+def set_access_mode(request):
+    """Admin schaltet den Zugriffsmodus um (Formular oben auf der Generator-Seite)."""
+    if request.method != 'POST':
+        return HttpResponse(status=405)
+    if not (request.user.is_authenticated and request.user.is_staff):
+        return HttpResponseForbidden("Nur für Administratoren.")
+    mode = request.POST.get('mode', '')
+    if mode not in dict(ACCESS_MODES):
+        return HttpResponse("Ungültiger Modus", status=400)
+    AccessSetting.set_mode(mode)
+    return redirect('/')
 
 logger = logging.getLogger(__name__)
 
@@ -486,6 +518,7 @@ def _get_run_status(uuid_val):
     }
 
 
+@_generator_access
 def generator_view(request):
     if request.method == 'POST':
         form = GenerateForm(request.POST, request.FILES)
@@ -504,11 +537,15 @@ def generator_view(request):
             else:
                 return JsonResponse({"error": result['error']}, status=result.get('status_code', 500))
     else:
-        form = GenerateForm()
+        # Host/Key-Vorgaben nur fuer Admins, freigegebene Nutzer tragen eigene Werte ein
+        form = GenerateForm(with_defaults=request.user.is_staff)
     #return render(request, 'maintenance.html')
     return render(request, 'generator.html', {
         'form': form,
         'advanced_keys': ADVANCED_KEYS,
+        'allowed_platforms': _settings.ALLOWED_PLATFORMS,
+        'access_mode': AccessSetting.current_mode(),
+        'access_modes': ACCESS_MODES,
     })
 
 
@@ -633,6 +670,7 @@ def create_github_run(myuuid):
     )
     new_github_run.save()
 
+@csrf_exempt
 def update_github_run(request):
     data = json.loads(request.body)
     myuuid = data.get('uuid')
@@ -680,6 +718,7 @@ def resize_and_encode_icon(imagefile):
     return resized64
  
 #the following is used when accessed from an external source, like the rustdesk api server
+@csrf_exempt
 def startgh(request):
     #print(request)
     data_ = json.loads(request.body)
@@ -736,6 +775,7 @@ def save_png(file, uuid, domain, name):
     #return "%s/%s" % (domain, file_save_path)
     return domain, uuid, name
 
+@csrf_exempt
 def save_custom_client(request):
     file = request.FILES['file']
     myuuid = request.POST.get('uuid')
@@ -749,6 +789,7 @@ def save_custom_client(request):
 
     return HttpResponse("File saved successfully!")
 
+@csrf_exempt
 def cleanup_secrets(request):
     # Pass the UUID as a query param or in JSON body
     data = json.loads(request.body)

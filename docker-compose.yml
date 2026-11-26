@@ -1,19 +1,40 @@
 services:
   rdgen:
-    # use bryangerlach/rdgen:latest for the latest build
-    #build: .
-    image: bryangerlach/rdgen:latest
+    # Eigenes Image aus dem Fork bauen (enthaelt Login, Token-Pruefung, Vorgaben)
+    build: .
+    #image: bryangerlach/rdgen:latest
     restart: unless-stopped
     environment:
-      SECRET_KEY: "django-insecure-!(t-!f#6g#sr%yfded9(xha)g+=!6craeez^cp+*&bz_7vdk61"
+      # Pflicht: eigenen Wert erzeugen: python3 -c 'import secrets; print(secrets.token_hex(50))'
+      SECRET_KEY: "BITTE_AENDERN"
       GHUSER: "github_username"
       GHBEARER: "github_access_token"
-      GENURL: "accessible_url_of_server"
-      ZIP_PASSWORD: ""
+      GENURL: "https://rdgen.example.com"
+      ZIP_PASSWORD: "BITTE_AENDERN"
       GHBRANCH: "master"
       PROTOCOL: "https"
       REPONAME: "rdgen"
       SH_SECRET: ""
+      # Betrieb hinter Apache mit X-Forwarded-Proto https
+      BEHIND_PROXY: "true"
+      ALLOWED_HOSTS: "rdgen.example.com 192.168.1.10 localhost 127.0.0.1"
+      CSRF_TRUSTED_ORIGINS: "https://rdgen.example.com"
+      # Zugriff bis zur ersten Umschaltung auf der Seite: admin | users | public
+      # (Admin anlegen: docker compose exec rdgen python manage.py createsuperuser)
+      GENERATOR_ACCESS_DEFAULT: "admin"
+      # Versionen: aktuellste + letzte 3 aus den GitHub-Releases, Ersatzliste ohne GitHub
+      RUSTDESK_VERSION_COUNT: "4"
+      RUSTDESK_FALLBACK_VERSIONS: "1.5.3 1.5.1 1.5.0"
+      # Gleicher Wert wie "rdgen API-Token" in der Webverwaltung (ClientBuild > Settings)
+      RDGEN_API_TOKEN: "BITTE_AENDERN"
+      # Vorgaben im Formular (nur fuer Admins sichtbar)
+      DEFAULT_SERVER: "example.com"
+      DEFAULT_KEY: ""
+      DEFAULT_API: "https://rustdesk.example.com"
+      DEFAULT_COMPNAME: ""
+      DEFAULT_APPNAME: ""
+      ALLOWED_PLATFORMS: "windows windows-x86 linux android macos"
+      DB_PATH: "/opt/rdgen/data/db.sqlite3"
     ports:
       - "8000:8000"
     dns:
@@ -22,3 +43,5 @@ services:
       - ./exe:/opt/rdgen/exe
       - ./png:/opt/rdgen/png
       - ./temp_zips:/opt/rdgen/temp_zips
+      # Datenbank (Nutzerkonten) dauerhaft speichern
+      - ./data:/opt/rdgen/data
