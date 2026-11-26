@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    {% include "registration/_style.html" %}
+    <title>Zwei-Faktor-Anmeldung – Client Generator</title>
+</head>
+<body>
+<div class="card">
+    <h2>Zwei-Faktor-Anmeldung</h2>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+    {% if backup_codes %}
+        {% if just_enabled %}<p class="ok">2FA ist eingerichtet.</p>{% endif %}
+        <p><strong>Backup-Codes</strong> (jeder nur einmal gültig, nur jetzt sichtbar). Sicher aufbewahren, z. B. im Passwortmanager:</p>
+        <ul class="codes">{% for c in backup_codes %}<li>{{ c }}</li>{% endfor %}</ul>
+        <p><a href="/">Weiter zum Generator</a></p>
+    {% elif enabled %}
+        <p class="ok">2FA ist aktiv.</p>
+        <p class="hint">Verbleibende Backup-Codes: {{ remaining_backup }}</p>
+        <hr>
+        <form method="post">{% csrf_token %}
+            <input type="hidden" name="action" value="backup">
+            <label for="id_code_b">Neue Backup-Codes erzeugen (aktueller Code zur Bestätigung)</label>
+            <input type="text" name="code" id="id_code_b" inputmode="numeric" autocomplete="one-time-code" required>
+            <button type="submit">Neue Backup-Codes</button>
+        </form>
+        {% if not user.is_staff or not require_admin_2fa %}
+        <hr>
+        <form method="post">{% csrf_token %}
+            <input type="hidden" name="action" value="disable">
+            <label for="id_code_d">2FA abschalten (aktueller Code zur Bestätigung)</label>
+            <input type="text" name="code" id="id_code_d" inputmode="numeric" autocomplete="one-time-code" required>
+            <button type="submit">2FA abschalten</button>
+        </form>
+        {% endif %}
+        <p><a href="/">Zurück zum Generator</a></p>
+    {% else %}
+        {% if forced %}<p class="error">Für Admin-Konten ist 2FA Pflicht. Bitte jetzt einrichten.</p>{% endif %}
+        <ol>
+            <li>Authenticator-App öffnen (z. B. Aegis, Google Authenticator, 2FAS).</li>
+            <li>QR-Code scannen oder den Schlüssel von Hand eingeben.</li>
+            <li>Den angezeigten 6-stelligen Code unten eintragen.</li>
+        </ol>
+        <div class="qr">{{ qr_svg|safe }}</div>
+        <p class="hint">Schlüssel: <code>{{ secret }}</code></p>
+        <form method="post">{% csrf_token %}
+            <input type="hidden" name="action" value="confirm">
+            <label for="id_code">Code aus der App</label>
+            <input type="text" name="code" id="id_code" inputmode="numeric" autocomplete="one-time-code" autofocus required>
+            <button type="submit">Bestätigen</button>
+        </form>
+        {% if not forced %}<p><a href="/">Später</a></p>{% endif %}
+    {% endif %}
+</div>
+</body>
+</html>

@@ -26,6 +26,10 @@ services:
       # Zugriff bis zur ersten Umschaltung auf der Seite: admin | users | public
       # (Admin anlegen: docker compose exec rdgen python manage.py createsuperuser)
       GENERATOR_ACCESS_DEFAULT: "admin"
+      # Zwei-Faktor-Anmeldung (TOTP) fuer Admin-Konten erzwingen
+      REQUIRE_2FA_FOR_ADMINS: "true"
+      # Name des Eintrags in der Authenticator-App
+      TWOFA_ISSUER: "rdgen"
       # Versionen: aktuellste + letzte 3 aus den GitHub-Releases, Ersatzliste ohne GitHub
       RUSTDESK_VERSION_COUNT: "4"
       RUSTDESK_FALLBACK_VERSIONS: "1.5.3 1.5.1 1.5.0"

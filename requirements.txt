@@ -3,3 +3,5 @@ requests
 pillow
 gunicorn
 pyzipper
+django-otp>=1.7,<2
+segno>=1.6,<2

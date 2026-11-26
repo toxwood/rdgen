@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    {% include "registration/_style.html" %}
+    <title>Bestätigungscode – Client Generator</title>
+</head>
+<body>
+    <form class="card" method="post" action="{% url 'login_2fa' %}">
+        {% csrf_token %}
+        <h2>Bestätigungscode</h2>
+        <p class="hint">6-stelligen Code aus der Authenticator-App eingeben oder einen Backup-Code.</p>
+        {% if error %}<p class="error">{{ error }}</p>{% endif %}
+        <label for="id_code">Code</label>
+        <input type="text" name="code" id="id_code" inputmode="numeric" autocomplete="one-time-code" autofocus required>
+        <button type="submit">Anmelden</button>
+        <p class="hint"><a href="{% url 'login' %}">Zurück zur Anmeldung</a></p>
+    </form>
+</body>
+</html>

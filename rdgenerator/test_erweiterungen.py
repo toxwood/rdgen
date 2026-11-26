@@ -12,6 +12,7 @@ from rdgenerator.forms import GenerateForm
 from rdgenerator.models import AccessSetting
 
 
+@override_settings(REQUIRE_2FA_FOR_ADMINS=False)
 class AccessModeTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_user('admin', password='geheim-12345', is_staff=True)
@@ -197,3 +198,114 @@ class ProxyHostTests(TestCase):
         resp = self.client.get('/', HTTP_HOST='rdgen.example.com',
                                HTTP_X_FORWARDED_HOST='rdgen.example.com, rdgen.example.com')
         self.assertEqual(resp.status_code, 200)
+
+
+class TwoFactorTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user('admin', password='geheim-12345', is_staff=True)
+        self.user = User.objects.create_user('kunde', password='geheim-12345')
+
+    def _totp(self, device):
+        from django_otp.oath import totp
+        return '%06d' % totp(device.bin_key, step=device.step, digits=device.digits, drift=device.drift)
+
+    def _login_pw(self, name):
+        return self.client.post('/login/', {'username': name, 'password': 'geheim-12345', 'next': '/'})
+
+    def _setup_2fa(self, name):
+        from django_otp.plugins.otp_totp.models import TOTPDevice
+        self._login_pw(name)
+        resp = self.client.get('/2fa/')
+        self.assertContains(resp, '<svg')
+        device = TOTPDevice.objects.get(user__username=name, confirmed=False)
+        resp = self.client.post('/2fa/', {'action': 'confirm', 'code': self._totp(device)})
+        self.assertContains(resp, '2FA ist eingerichtet')
+        codes = resp.context['backup_codes']
+        self.assertEqual(len(codes), 10)
+        self.client.post('/logout/')
+        device.refresh_from_db()
+        return device, codes
+
+    @override_settings(REQUIRE_2FA_FOR_ADMINS=True)
+    def test_admin_without_2fa_forced_to_setup(self):
+        resp = self._login_pw('admin')
+        self.assertEqual(resp['Location'], '/2fa/')
+        resp = self.client.get('/')
+        self.assertEqual(resp['Location'], '/2fa/')
+        self.assertContains(self.client.get('/2fa/'), 'Pflicht')
+
+    @override_settings(REQUIRE_2FA_FOR_ADMINS=True)
+    def test_full_login_with_totp(self):
+        device, _ = self._setup_2fa('admin')
+        resp = self._login_pw('admin')
+        self.assertEqual(resp['Location'], '/login/2fa/')
+        # Nach dem Passwort noch nicht angemeldet
+        self.assertEqual(self.client.get('/')['Location'][:7], '/login/')
+        resp = self.client.post('/login/2fa/', {'code': '000000'})
+        self.assertContains(resp, 'Code ungültig')
+        device.refresh_from_db()
+        # Zeitfenster weiterschalten, damit derselbe Code nicht als wiederverwendet gilt
+        device.last_t = -1
+        device.throttling_failure_count = 0
+        device.throttling_failure_timestamp = None
+        device.save()
+        resp = self.client.post('/login/2fa/', {'code': self._totp(device)})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(self.client.get('/').status_code, 200)
+
+    @override_settings(REQUIRE_2FA_FOR_ADMINS=True)
+    def test_backup_code_only_once(self):
+        _, codes = self._setup_2fa('admin')
+        self._login_pw('admin')
+        resp = self.client.post('/login/2fa/', {'code': codes[0]})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(self.client.get('/').status_code, 200)
+        self.client.post('/logout/')
+        self._login_pw('admin')
+        resp = self.client.post('/login/2fa/', {'code': codes[0]})
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Code ungültig')
+
+    @override_settings(REQUIRE_2FA_FOR_ADMINS=True)
+    def test_pending_login_expires(self):
+        self._setup_2fa('admin')
+        self._login_pw('admin')
+        session = self.client.session
+        session['_2fa_pending_ts'] = 0
+        session.save()
+        self.assertEqual(self.client.get('/login/2fa/')['Location'], '/login/')
+
+    @override_settings(REQUIRE_2FA_FOR_ADMINS=True)
+    def test_normal_user_2fa_optional(self):
+        AccessSetting.set_mode('users')
+        resp = self._login_pw('kunde')
+        self.assertEqual(resp['Location'], '/')
+        self.assertEqual(self.client.get('/').status_code, 200)
+        self.assertNotContains(self.client.get('/2fa/'), 'Pflicht')
+
+    @override_settings(REQUIRE_2FA_FOR_ADMINS=True)
+    def test_admin_cannot_disable_when_required(self):
+        device, _ = self._setup_2fa('admin')
+        self._login_pw('admin')
+        device.last_t = -1
+        device.save()
+        self.client.post('/login/2fa/', {'code': self._totp(device)})
+        resp = self.client.get('/2fa/')
+        self.assertNotContains(resp, '2FA abschalten')
+
+    @override_settings(REQUIRE_2FA_FOR_ADMINS=True)
+    def test_access_switch_requires_verified_admin(self):
+        self._login_pw('admin')  # angemeldet, aber ohne 2FA
+        self.assertEqual(self.client.post('/access_mode', {'mode': 'public'}).status_code, 403)
+
+    @override_settings(REQUIRE_2FA_FOR_ADMINS=True, RDGEN_API_TOKEN='abc123')
+    def test_api_unaffected_by_2fa(self):
+        resp = self.client.post('/api/generate', data='{}', content_type='application/json',
+                                HTTP_AUTHORIZATION='Bearer abc123')
+        self.assertEqual(resp.status_code, 400)  # Validierung, kein Login/2FA noetig
+
+    def test_admin_site_redirects_to_login(self):
+        resp = self.client.get('/admin/')
+        self.assertEqual(resp.status_code, 302)
+        resp = self.client.get(resp['Location'])
+        self.assertTrue(resp['Location'].startswith('/login/'))

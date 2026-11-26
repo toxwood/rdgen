@@ -12,6 +12,7 @@ Alle Änderungen sind lokal, nichts ist gepusht. Sicherungen der Originaldateien
 | Proxy-Betrieb | `rdgen/settings.py` | `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` aus Umgebungsvariablen. Mit `BEHIND_PROXY=true` wird `X-Forwarded-Proto` ausgewertet und Cookies gehen nur über HTTPS. `X-Forwarded-Host` wird nur mit `USE_X_FORWARDED_HOST=true` ausgewertet (bei Apache mit `ProxyPreserveHost On` nicht nötig). |
 | CSRF-Schutz | `rdgen/settings.py`, `views.py`, `api_views.py` | Die CSRF-Middleware war im Original abgeschaltet. Sie ist wieder aktiv. Ausgenommen sind nur die Rückmeldungen der Build-Runner (`/updategh`, `/save_custom_client`, `/cleanzip`) und `/api/generate` (dort schützt der Token). |
 | Zugriff und Freigabe | `models.py`, Migration `0003_accesssetting.py`, `views.py`, `urls.py`, `templates/registration/login.html`, `generator.html` | Drei Modi: **Nur Admin** (Standard, nur Konten mit Admin-Recht), **Angemeldete Nutzer**, **Öffentlich**. Der Admin schaltet oben auf der Generator-Seite unter „Freigabe“ um, die Einstellung wird in der Datenbank gespeichert. Neue Seiten: `/login/`, `/logout/`, `/admin/` (Nutzerverwaltung), `/access_mode` (Umschalten, nur Admin). |
+| Zwei-Faktor-Anmeldung | `twofa.py`, `urls.py`, `views.py`, `settings.py`, `requirements.txt`, Templates `registration/login*.html`, `twofa_setup.html`, `_style.html` | TOTP-2FA mit django-otp, passend für Aegis, Google Authenticator, 2FAS usw. Anmeldung in zwei Schritten (Passwort, dann Code). Einrichtung unter `/2fa/` per QR-Code, dazu 10 Backup-Codes (je einmal gültig, neu erzeugbar). Für Admins Pflicht (`REQUIRE_2FA_FOR_ADMINS`), für andere Nutzer freiwillig. Fehlversuche werden gedrosselt. `/admin/` läuft über dieselbe Anmeldung. Die API mit `RDGEN_API_TOKEN` ist nicht betroffen. |
 | Host/Key nur für Admin | `forms.py`, `views.py` | Die Vorgaben (Host, Key, API, Firmen- und App-Name) werden nur für Admins vorausgefüllt. Freigegebene Nutzer sehen leere Felder und tragen ihren eigenen Server ein. |
 | Versionen | `versions.py`, `forms.py`, `api_views.py` | Die Versionsauswahl kommt aus den GitHub-Releases von rustdesk/rustdesk: nightly, die aktuellste stabile Version und die drei davor. Die Liste wird 6 Stunden zwischengespeichert. Ohne GitHub gilt `RUSTDESK_FALLBACK_VERSIONS`. Die API (Webverwaltung) akzeptiert zusätzlich ältere stabile Releases. |
 | Import/Export | unverändert | „Save/Load Configuration“ oben im Formular speichert und lädt die komplette Konfiguration als JSON-Datei. Das gab es schon im Original. |
@@ -34,6 +35,8 @@ Alle Änderungen sind lokal, nichts ist gepusht. Sicherungen der Originaldateien
 | `ALLOWED_HOSTS` | `rdgen.example.com 192.168.1.10 localhost 127.0.0.1` | erlaubte Hostnamen |
 | `CSRF_TRUSTED_ORIGINS` | `https://rdgen.example.com` | öffentliche Adresse mit Schema |
 | `GENERATOR_ACCESS_DEFAULT` | `admin` | Zugriff bis zur ersten Umschaltung auf der Seite (`admin`, `users`, `public`) |
+| `REQUIRE_2FA_FOR_ADMINS` | `true` | 2FA für Admin-Konten erzwingen |
+| `TWOFA_ISSUER` | `rdgen` | Name des Eintrags in der Authenticator-App |
 | `RUSTDESK_VERSION_COUNT` | `4` | Anzahl stabiler Versionen (aktuellste + 3) |
 | `RUSTDESK_FALLBACK_VERSIONS` | `1.5.3 1.5.1 1.5.0` | Ersatzliste, wenn GitHub nicht erreichbar ist |
 | `RUSTDESK_VERSIONS_OFFLINE` | `false` | `true` = GitHub nie abfragen, nur Ersatzliste |
@@ -60,6 +63,9 @@ Zufallswerte erzeugen: `python3 -c 'import secrets; print(secrets.token_hex(50))
    docker compose up -d --build
    docker compose exec rdgen python manage.py createsuperuser
    ```
+   Danach unter `https://rdgen.example.com/login/` anmelden. Admins werden direkt zur 2FA-Einrichtung geleitet (QR-Code scannen, Code bestätigen, Backup-Codes sichern).
+
+   **Notfall ohne Handy und Backup-Codes:** `docker compose exec rdgen python manage.py shell -c "from django_otp.plugins.otp_totp.models import TOTPDevice; from django_otp.plugins.otp_static.models import StaticDevice; TOTPDevice.objects.filter(user__username='NAME').delete(); StaticDevice.objects.filter(user__username='NAME').delete()"` setzt die 2FA des Kontos zurück. Beim nächsten Login wird sie neu eingerichtet.
    Ohne `chown` scheitern Datenbank und Uploads mit „Permission denied“, ohne `chmod a+rX` kann der Container eingeschränkt lesbare Dateien nicht laden (in der Praxis am 26.11.2026 beides nötig).
 5. **Reverse-Proxy:** vHost `rdgen.example.com` mit Zertifikat:
    ```
@@ -89,7 +95,7 @@ Die eigenen Runner sind ungetestet. Den ersten Build sollte man auf GitHub-Runne
 ## Durchgeführte Tests (lokal, 26.11.2026)
 
 - `python manage.py check`: keine Probleme
-- `python manage.py test`: 38 Tests (12 vorhandene, 26 neue) bestanden, offline und mit produktionsnahen Umgebungsvariablen
+- `python manage.py test`: 47 Tests (12 vorhandene, 35 neue, davon 9 für 2FA) bestanden, offline und mit produktionsnahen Umgebungsvariablen
 - `makemigrations --check`: Migration passt zum Modell
 - Abruf der echten GitHub-Releases konnte in der Testumgebung nicht geprüft werden (GitHub dort gesperrt). Getestet ist die Auswertung mit nachgebildeten Antworten und die Ersatzliste.
 - Manueller Ablauf mit `runserver` hinter simuliertem Proxy (`X-Forwarded-Proto: https`): Weiterleitung zum Login, Anmeldung, Formular sichtbar, fremde Origin abgelehnt (403), fremder Host abgelehnt (400)

@@ -62,6 +62,11 @@ RUSTDESK_FALLBACK_VERSIONS = _env_list('RUSTDESK_FALLBACK_VERSIONS', '1.5.3 1.5.
 # true = GitHub nicht abfragen, nur die Ersatzliste nutzen (z. B. ohne Internet oder in Tests)
 RUSTDESK_VERSIONS_OFFLINE = os.environ.get('RUSTDESK_VERSIONS_OFFLINE', 'False').lower() in ['true', '1', 't', 'yes']
 LOGIN_URL = '/login/'
+# Zwei-Faktor-Anmeldung (TOTP): fuer Admin-Konten Pflicht, fuer andere Nutzer freiwillig
+REQUIRE_2FA_FOR_ADMINS = os.environ.get('REQUIRE_2FA_FOR_ADMINS', 'True').lower() in ['true', '1', 't', 'yes']
+# Name, unter dem der Eintrag in der Authenticator-App erscheint
+TWOFA_ISSUER = os.environ.get('TWOFA_ISSUER', 'rdgen')
+OTP_TOTP_ISSUER = TWOFA_ISSUER
 LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/login/'
 
@@ -111,6 +116,9 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'django_otp',
+    'django_otp.plugins.otp_totp',
+    'django_otp.plugins.otp_static',
     'rdgenerator',
 ]
 
@@ -120,6 +128,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'django_otp.middleware.OTPMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]

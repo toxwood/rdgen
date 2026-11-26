@@ -20,13 +20,24 @@ from rdgenerator import views as views
 from rdgenerator import api_views as api_views
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
+from django.contrib.auth.views import redirect_to_login
+from django.conf import settings
+from django_otp.admin import OTPAdminSite
+from rdgenerator import twofa
+
+# Admin-Oberflaeche: Anmeldung immer ueber /login/ (mit 2FA); bei Pflicht-2FA nur mit bestaetigtem Code
+if settings.REQUIRE_2FA_FOR_ADMINS:
+    admin.site.__class__ = OTPAdminSite
+admin.site.login = lambda request, extra_context=None: redirect_to_login(request.get_full_path())
 if django.__version__.split('.')[0]>='4':
     from django.urls import re_path as url
 else:
     from django.conf.urls import  url, include
 
 urlpatterns = [
-    url(r'^login/$', auth_views.LoginView.as_view(), name='login'),
+    url(r'^login/$', twofa.login_view, name='login'),
+    url(r'^login/2fa/$', twofa.login_2fa_view, name='login_2fa'),
+    url(r'^2fa/$', twofa.setup_view, name='twofa_setup'),
     url(r'^logout/$', auth_views.LogoutView.as_view(), name='logout'),
     url(r'^admin/', admin.site.urls),
     url(r'^access_mode$', views.set_access_mode),

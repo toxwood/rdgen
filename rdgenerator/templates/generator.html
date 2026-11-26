@@ -623,6 +623,7 @@
         </form>
     {% endif %}
     {% if user.is_authenticated %}
+        <a href="/2fa/">2FA</a>
         <form action="/logout/" method="post" style="margin:0;">{% csrf_token %}<span>{{ user.username }}</span> <button type="submit">Abmelden</button></form>
     {% else %}
         <a href="/login/?next=/">Anmelden</a>

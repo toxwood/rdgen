@@ -23,6 +23,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth.views import redirect_to_login
 from django.shortcuts import redirect
 from .models import AccessSetting, ACCESS_MODES
+from .twofa import requires_2fa, has_confirmed_totp
 
 
 def _generator_access(view):
@@ -30,6 +31,11 @@ def _generator_access(view):
     def wrapper(request, *args, **kwargs):
         mode = AccessSetting.current_mode()
         user = request.user
+        # Admin ohne bestaetigte 2FA (falls Pflicht): erst einrichten bzw. Code eingeben
+        if requires_2fa(user) and not user.is_verified():
+            if has_confirmed_totp(user):
+                return redirect_to_login(request.get_full_path())
+            return redirect('twofa_setup')
         if mode == 'public' or (user.is_authenticated and (mode == 'users' or user.is_staff)):
             return view(request, *args, **kwargs)
         if not user.is_authenticated:
@@ -46,6 +52,8 @@ def set_access_mode(request):
         return HttpResponse(status=405)
     if not (request.user.is_authenticated and request.user.is_staff):
         return HttpResponseForbidden("Nur für Administratoren.")
+    if requires_2fa(request.user) and not request.user.is_verified():
+        return HttpResponseForbidden("Bitte zuerst mit 2FA anmelden.")
     mode = request.POST.get('mode', '')
     if mode not in dict(ACCESS_MODES):
         return HttpResponse("Ungültiger Modus", status=400)
