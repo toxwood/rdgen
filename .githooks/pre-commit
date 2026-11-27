@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Aktivieren (einmal pro Klon): git config core.hooksPath .githooks
+exec "$(git rev-parse --show-toplevel)/scripts/datenschutz-check.sh"

@@ -9,3 +9,9 @@ gunicorn.conf
 data/
 exe/
 temp_zips/
+# Lokale Werte und persönliche Notizen, nie committen
+.env
+.env.*
+!.env.example
+docker-compose.override.yml
+RUNNER_EINRICHTEN.md

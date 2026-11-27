@@ -112,7 +112,11 @@ def generate_custom_client(params, full_url):
         On failure: includes 'error' and optionally 'status_code'.
     """
     user_secret = params.get('sh_secret_field', '')
-    selfhosted = (_settings.SH_SECRET == user_secret)
+    # Eigener Windows-Runner nur mit gesetztem, passendem SH_SECRET.
+    # Ein leeres SH_SECRET passte sonst zum leeren Formularfeld und schickte
+    # jeden Windows-Build an sh-generator-windows.yml (runs-on: self-hosted).
+    selfhosted = bool(_settings.SH_SECRET) and secrets.compare_digest(
+        str(_settings.SH_SECRET), str(user_secret))
     platform = params.get('platform', 'windows')
     version = params.get('version', '1.5.3')
     app_version = params.get('app_version', '')

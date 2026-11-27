@@ -1,0 +1,37 @@
+name: Datenschutz-Prüfung
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Persönliche Daten und Geheimnisse suchen
+        env:
+          # Eigene Begriffe (Domains, Namen) als Repo-Secret SPERRLISTE, eine Zeile pro Begriff
+          SPERRLISTE: ${{ secrets.SPERRLISTE }}
+          VORHER: ${{ github.event.before }}
+        run: |
+          scripts/datenschutz-check.sh --alle
+          if [ -n "$VORHER" ] && [ "$VORHER" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$VORHER" 2>/dev/null; then
+            scripts/datenschutz-check.sh --bereich "$VORHER..$GITHUB_SHA"
+          fi
+      - name: gitleaks (Tokens, Schlüssel, Passwörter)
+        env:
+          VORHER: ${{ github.event.before }}
+        run: |
+          if [ -n "$VORHER" ] && [ "$VORHER" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$VORHER" 2>/dev/null; then
+            BEREICH="$VORHER..$GITHUB_SHA"
+          else
+            BEREICH="-1"
+          fi
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 \
+            detect --source /repo --no-banner --redact -v --log-opts="$BEREICH"

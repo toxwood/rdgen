@@ -109,6 +109,8 @@ jobs:
           data: '{"uuid": "${{ env.uuid }}"}'
 
       - name: Free Disk Space (Ubuntu)
+        # nur auf GitHub-Runnern, auf eigenen Runnern nichts loeschen
+        if: ${{ runner.environment == 'github-hosted' }}
         uses: jlumbroso/free-disk-space@main
         with:
           tool-cache: false

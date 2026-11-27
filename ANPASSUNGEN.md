@@ -1,9 +1,7 @@
-# rdgen – Anpassungen für Fork
+# rdgen – Anpassungen dieses Forks
 
 Stand: 26.11.2026 (zweite Runde 08:00). Basis: bryangerlach/rdgen, Commit `5a461be` (24.11.2026).
-Alle Änderungen sind lokal, nichts ist gepusht. Sicherungen der Originaldateien liegen in `../Backup/`.
 
-**Wichtig:** Die geänderten Workflows konnten nicht direkt nach `.github/workflows/` geschrieben werden (Ordner für Fernzugriff geschützt). Sie liegen in `../rdgen-workflows-Fork/`, Übernahme siehe dortige `LIESMICH.md`.
 
 ## Was geändert wurde
 
@@ -23,7 +21,7 @@ Alle Änderungen sind lokal, nichts ist gepusht. Sicherungen der Originaldateien
 | Plattformen | `forms.py`, `api_views.py`, `generator.html` | Standard: alle fünf (Windows 64/32 Bit, Linux, Android, macOS). `ALLOWED_PLATFORMS` kann sie bei Bedarf begrenzen. |
 | Datenbank | `rdgen/settings.py`, `Dockerfile`, `docker-compose.yml` | `DB_PATH` legt die Datenbank (mit den Nutzerkonten) in ein Volume. Migrationen laufen beim Containerstart. |
 | Patch-Quellen | alle `generator-*.yml`, `sh-generator-windows.yml` | Patches und `printer-adapter` kommen aus dem eigenen Fork (`github.repository`, `github.ref_name`) statt vom master-Branch von bryangerlach. |
-| Eigene Runner | `generator-linux.yml`, `generator-android.yml` | Repo-Variablen `RUNNER_LINUX` und `RUNNER_ANDROID` (Runner-Label). Leer bedeutet GitHub-Runner wie bisher. Bei Linux wandern nur die x86_64-Jobs, aarch64 bleibt bei GitHub. |
+| Eigene Runner | `generator-linux.yml`, `generator-android.yml`, `generator-windows.yml` | Repo-Variablen `RUNNER_LINUX`, `RUNNER_ANDROID` und `RUNNER_WINDOWS` (Runner-Label). Leer bedeutet GitHub-Runner wie bisher. Bei Linux wandern nur die x86_64-Jobs, aarch64 bleibt bei GitHub. |
 | Tests | `rdgenerator/test_erweiterungen.py`, `rdgenerator/tests.py` | 26 neue Tests für Zugriffsmodi, Versionen, Token, CSRF, Proxy-Host, `/startgh`, Plattformen und Vorgaben. Im vorhandenen `tests.py` wird für einen Test der öffentliche Modus gesetzt, weil der Generator jetzt standardmäßig geschützt ist. |
 
 ## Umgebungsvariablen (neu)
@@ -51,7 +49,7 @@ Alle Änderungen sind lokal, nichts ist gepusht. Sicherungen der Originaldateien
 
 Zufallswerte erzeugen: `python3 -c 'import secrets; print(secrets.token_hex(50))'`
 
-## Inbetriebnahme auf 192.168.1.10
+## Inbetriebnahme
 
 1. **GitHub-Fork:** bryangerlach/rdgen forken, die lokalen Änderungen in den Fork übernehmen. Unter *Actions* die Workflows aktivieren.
 2. **GitHub-Token:** Fine-grained Token nur für den Fork, Rechte *Actions* und *Workflows* lesen und schreiben.
@@ -68,7 +66,7 @@ Zufallswerte erzeugen: `python3 -c 'import secrets; print(secrets.token_hex(50))
 
    **Notfall ohne Handy und Backup-Codes:** `docker compose exec rdgen python manage.py shell -c "from django_otp.plugins.otp_totp.models import TOTPDevice; from django_otp.plugins.otp_static.models import StaticDevice; TOTPDevice.objects.filter(user__username='NAME').delete(); StaticDevice.objects.filter(user__username='NAME').delete()"` setzt die 2FA des Kontos zurück. Beim nächsten Login wird sie neu eingerichtet.
    Ohne `chown` scheitern Datenbank und Uploads mit „Permission denied“, ohne `chmod a+rX` kann der Container eingeschränkt lesbare Dateien nicht laden (in der Praxis am 26.11.2026 beides nötig).
-5. **Reverse-Proxy:** vHost `rdgen.example.com` mit Zertifikat:
+5. **Reverse-Proxy (Apache):** vHost `rdgen.example.com` mit Zertifikat:
    ```
    ProxyPreserveHost On
    ProxyPass /.well-known/acme-challenge/ !
@@ -82,16 +80,29 @@ Zufallswerte erzeugen: `python3 -c 'import secrets; print(secrets.token_hex(50))
 
 Hinweis: `/admin/` funktioniert, ist aber ohne Stylesheets, weil gunicorn keine statischen Dateien ausliefert. Für die Nutzerverwaltung reicht `createsuperuser`.
 
-## Eigene Build-Runner (optional, später)
+## Eigene Build-Runner
 
-Ohne weitere Einrichtung laufen die Builds auf den GitHub-Runnern. Für eigene VMs:
+Ohne weitere Einrichtung laufen die Builds auf den GitHub-Runnern. Eigene Runner (Linux, Android, Windows) werden über die Repo-Variablen unten aktiviert. Die persönliche Einrichtungsanleitung liegt nur lokal (`RUNNER_EINRICHTEN.md`, per `.gitignore` ausgeschlossen).
 
-1. **Linux/Android-VM:** Ubuntu 22.04, etwa 8 vCPU, 16 GB RAM, 150 GB Platte (Richtwerte, nicht gemessen). Benutzer mit `sudo` ohne Passwort und Docker. Die Workflows erwarten die Werkzeuge der GitHub-Ubuntu-Images (u. a. `git`, `curl`, `wget`, `python3`, `clang`, `cmake`, `unzip`, `zip`). Fehlende Pakete zeigen sich beim ersten Lauf im Log.
-2. Im Fork unter *Settings → Actions → Runners → New self-hosted runner* den Runner installieren und ein Label vergeben, z. B. `rdgen-linux`.
-3. Im Fork unter *Settings → Secrets and variables → Actions → Variables*: `RUNNER_LINUX=rdgen-linux`, optional `RUNNER_ANDROID=rdgen-linux`.
-4. **Windows-VM:** Für Windows gibt es `sh-generator-windows.yml` (Label `self-hosted`). Die VM braucht eine vollständige RustDesk-Build-Umgebung (Visual Studio Build Tools, LLVM, vcpkg, Flutter, Rust). Den Build wählt rdgen, wenn die Konfiguration `sh_secret_field` mit dem Wert von `SH_SECRET` enthält.
+Änderungen dafür (26.11.2026):
 
-Die eigenen Runner sind ungetestet. Den ersten Build sollte man auf GitHub-Runnern machen und danach umstellen.
+- `generator-windows.yml`: Repo-Variable `RUNNER_WINDOWS` für den Build-Job, Flutter-Pfad wird ermittelt statt `C:/hostedtoolcache` fest vorzugeben.
+- `generator-linux.yml`, `generator-android.yml`: Aufräum- und Swap-Schritte nur auf GitHub-Runnern (`runner.environment == 'github-hosted'`), sonst würden sie auf eigenen Runnern u. a. das Android-SDK löschen.
+- `views.py`: Leeres `SH_SECRET` schickte jeden Windows-64-Build an `sh-generator-windows.yml` (`runs-on: self-hosted`). Jetzt nur mit gesetztem, passendem Secret. 3 neue Tests.
+
+## Datenschutz: keine persönlichen Daten im Repo
+
+Das Repository ist öffentlich. Echte Werte (Domains, IP-Adressen, Tokens, Keys) gehören nur in die lokale `.env`, nie in versionierte Dateien.
+
+1. Lokale Werte: `cp .env.example .env` und dort eintragen. `docker compose` liest `.env` automatisch. `.env`, `docker-compose.override.yml` und `RUNNER_EINRICHTEN.md` sind per `.gitignore` ausgeschlossen.
+2. Prüfung vor jedem Commit aktivieren (einmal pro Klon):
+   ```
+   git config core.hooksPath .githooks
+   git config user.email <id>+<name>@users.noreply.github.com
+   ```
+3. Eigene Begriffe (Domain, Namen, Rechnername) in `.git/info/sperrliste` eintragen, eine Zeile pro Begriff. Diese Datei wird nie committet.
+4. Auf GitHub prüft der Workflow `datenschutz.yml` jeden Push zusätzlich (eigene Muster und gitleaks). Die Sperrliste dafür als Repo-Secret `SPERRLISTE` hinterlegen. Ausgegeben werden nur Fundstellen, nie die Begriffe selbst.
+5. Manuell prüfen: `scripts/datenschutz-check.sh --alle` (aktueller Stand) oder `scripts/datenschutz-check.sh --bereich origin/master..HEAD` (Commits vor dem Push).
 
 ## Durchgeführte Tests (lokal, 26.11.2026)
 

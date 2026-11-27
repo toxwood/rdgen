@@ -1,5 +1,7 @@
 """Tests fuer die eigenen Erweiterungen (Zugriff, Versionen, API-Token, CSRF, Plattformen, Vorgaben)."""
 import json
+import os
+import tempfile
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -389,3 +391,36 @@ class TemplateTests(TestCase):
         resp = self.client.get('/')
         self.assertNotContains(resp, 'id="tplSelect"')
         self.assertNotContains(resp, 'MEINKEY')
+
+
+@override_settings(GENURL='https://rdgen.example.com', PROTOCOL='https', ZIP_PASSWORD='zip')
+class SelfHostedWindowsTests(TestCase):
+    """Leeres SH_SECRET darf Windows-Builds nicht an sh-generator-windows.yml schicken."""
+
+    def setUp(self):
+        cwd = os.getcwd()
+        tmp = tempfile.TemporaryDirectory()
+        os.chdir(tmp.name)
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, cwd)
+
+    def _workflow_url(self, **params):
+        from rdgenerator.views import generate_custom_client
+        github = mock.Mock(status_code=200)
+        github.json.return_value = {'workflow_run_id': 1, 'html_url': ''}
+        with mock.patch('rdgenerator.views.requests.post', return_value=github) as post:
+            generate_custom_client(dict({'platform': 'windows', 'version': '1.5.3'}, **params),
+                                   'https://rdgen.example.com')
+        return post.call_args.args[0]
+
+    @override_settings(SH_SECRET='')
+    def test_empty_secret_uses_normal_workflow(self):
+        self.assertTrue(self._workflow_url().endswith('/generator-windows.yml/dispatches'))
+
+    @override_settings(SH_SECRET='geheim')
+    def test_wrong_secret_uses_normal_workflow(self):
+        self.assertTrue(self._workflow_url(sh_secret_field='falsch').endswith('/generator-windows.yml/dispatches'))
+
+    @override_settings(SH_SECRET='geheim')
+    def test_matching_secret_uses_selfhosted_workflow(self):
+        self.assertTrue(self._workflow_url(sh_secret_field='geheim').endswith('/sh-generator-windows.yml/dispatches'))

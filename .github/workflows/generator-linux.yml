@@ -114,9 +114,12 @@ jobs:
 
       - name: Maximize build space
         run: |
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /usr/share/dotnet
+          # Aufraeumen nur auf GitHub-Runnern, auf eigenen Runnern wuerde es z. B. das Android-SDK loeschen
+          if [[ "${{ runner.environment }}" == "github-hosted" ]]; then
+            sudo rm -rf /opt/ghc
+            sudo rm -rf /usr/local/lib/android
+            sudo rm -rf /usr/share/dotnet
+          fi
           sudo apt-get update -y
           sudo apt-get install -y nasm
           if [[ "${{ matrix.job.arch }}" == "x86_64" ]]; then
@@ -164,7 +167,7 @@ jobs:
             --ed25519-public-key "${{ env.update_public_key }}"
 
       - name: Set Swap Space
-        if: ${{ matrix.job.arch == 'x86_64' }}
+        if: ${{ matrix.job.arch == 'x86_64' && runner.environment == 'github-hosted' }}
         uses: pierotofy/set-swap-space@master
         with:
           swap-size-gb: 12
@@ -845,9 +848,12 @@ jobs:
 
       - name: Maximize build space
         run: |
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /usr/share/dotnet
+          # Aufraeumen nur auf GitHub-Runnern, auf eigenen Runnern wuerde es z. B. das Android-SDK loeschen
+          if [[ "${{ runner.environment }}" == "github-hosted" ]]; then
+            sudo rm -rf /opt/ghc
+            sudo rm -rf /usr/local/lib/android
+            sudo rm -rf /usr/share/dotnet
+          fi
           sudo apt-get update -y
           sudo apt-get install -y nasm qemu-user-static
       
@@ -892,6 +898,7 @@ jobs:
             --ed25519-public-key "${{ env.update_public_key }}"
 
       - name: Set Swap Space
+        if: ${{ runner.environment == 'github-hosted' }}
         uses: pierotofy/set-swap-space@master
         with:
           swap-size-gb: 12
