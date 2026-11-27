@@ -638,7 +638,6 @@
                     <button type="button" onclick="saveFormData()">Save Configuration</button>
                     <input type="file" id="fileInput" style="display:none;" accept=".json">
                     <button type="button" onclick="loadFormData()">Load Configuration</button>
-                </div>
                 {% if user.is_staff %}
                 <div class="template-section" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
                     <label for="tplSelect">Vorlage:</label>
@@ -651,6 +650,7 @@
                     <span id="tplStatus" style="flex-basis:100%;font-size:.9em"></span>
                 </div>
                 {% endif %}
+                </div>
             </div>
         </div>
         {% if form.iconfile.errors %}
