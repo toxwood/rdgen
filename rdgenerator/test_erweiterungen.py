@@ -424,3 +424,42 @@ class SelfHostedWindowsTests(TestCase):
     @override_settings(SH_SECRET='geheim')
     def test_matching_secret_uses_selfhosted_workflow(self):
         self.assertTrue(self._workflow_url(sh_secret_field='geheim').endswith('/sh-generator-windows.yml/dispatches'))
+
+
+@override_settings(REQUIRE_2FA_FOR_ADMINS=False, RUSTDESK_VERSIONS_OFFLINE=True)
+class GeneratorFehlermeldungTests(TestCase):
+    """Ungueltige Eingaben und GitHub-Ablehnungen muessen sichtbar werden."""
+
+    def setUp(self):
+        self.user = User.objects.create_user('admin', password='pw', is_staff=True)
+        self.client = Client()
+        self.client.force_login(self.user)
+
+    def _daten(self, **extra):
+        daten = {
+            'platform': 'windows', 'version': 'master', 'exename': 'testclient',
+            'direction': 'both', 'installation': 'installationY', 'settings': 'settingsY',
+            'theme': 'system', 'themeDorO': 'default', 'passApproveMode': 'password-click',
+            'permissionsType': 'custom', 'serverIP': 'rustdesk.example.com',
+        }
+        daten.update(extra)
+        return daten
+
+    def test_ungueltiges_formular_zeigt_alle_fehler(self):
+        with self.assertLogs('rdgenerator.views', level='WARNING') as logs:
+            resp = self.client.post('/generator', self._daten(version='9.9.9', themeColor='zz'))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        self.assertIn('id="formErrors"', html)
+        self.assertIn('9.9.9 is not one of the available choices', html)
+        self.assertIn('6-digit hex color', html)
+        self.assertTrue(any('version' in z for z in logs.output))
+
+    def test_github_ablehnung_nennt_status_und_meldung(self):
+        antwort = mock.Mock(status_code=401)
+        antwort.json.return_value = {'message': 'Bad credentials'}
+        with mock.patch('rdgenerator.views.requests.post', return_value=antwort), \
+                self.assertLogs('rdgenerator.views', level='ERROR'):
+            resp = self.client.post('/generator', self._daten())
+        self.assertEqual(resp.status_code, 500)
+        self.assertIn('HTTP 401: Bad credentials', resp.json()['error'])

@@ -473,12 +473,22 @@ def generate_custom_client(params, full_url):
                 "log_url": github_data.get('html_url')
             }
         else:
+            # GitHub-Fehlermeldung (z.B. "Bad credentials", "Not Found") mitgeben,
+            # damit die Ursache sichtbar wird. Die Antwort enthaelt keinen Token.
+            try:
+                gh_message = response.json().get('message', '')
+            except ValueError:
+                gh_message = ''
+            logger.error("GitHub-Workflow-Start abgelehnt: HTTP %s %s (%s)",
+                         response.status_code, gh_message, url.split('/actions/')[-1])
             return {
                 "success": False,
-                "error": "GitHub rejected the start request",
+                "error": "GitHub rejected the start request (HTTP %s%s)" % (
+                    response.status_code, ': ' + gh_message if gh_message else ''),
                 "status_code": 500
             }
     except Exception as e:
+        logger.exception("GitHub-Workflow-Start: Verbindungsfehler")
         return {
             "success": False,
             "error": f"Connection error: {str(e)}",
@@ -547,7 +557,13 @@ def generator_view(request):
                     'log_url': result['log_url']
                 })
             else:
+                logger.error("Generator-Start fehlgeschlagen: %s", result['error'])
                 return JsonResponse({"error": result['error']}, status=result.get('status_code', 500))
+        # Ungueltige Eingaben: Feldnamen + Meldungen loggen (ohne Eingabewerte),
+        # die Seite zeigt sie oberhalb des Formulars an.
+        logger.warning("Generator-Formular ungueltig: %s", {
+            field: [str(m) for m in errors] for field, errors in form.errors.items()
+        })
     else:
         # Host/Key-Vorgaben nur fuer Admins, freigegebene Nutzer tragen eigene Werte ein
         form = GenerateForm(with_defaults=request.user.is_staff)

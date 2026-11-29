@@ -542,6 +542,19 @@
         .errorlist li {
             margin: 5px; /* Add some spacing between list items */
         }
+        .form-error-summary {
+            color: #b00020;
+            background: #fdecee;
+            border: 2px solid #b00020;
+            border-radius: 6px;
+            padding: 10px 16px;
+            margin: 10px auto;
+            max-width: 700px;
+        }
+        .form-error-summary ul {
+            margin: 6px 0 0;
+            padding-left: 20px;
+        }
         @keyframes blink {
             0% { opacity: 1; }
             50% { opacity: 0.5; }
@@ -653,12 +666,21 @@
                 </div>
             </div>
         </div>
-        {% if form.iconfile.errors %}
-            <ul class="errorlist">
-                {% for error in form.iconfile.errors %}
-                    <li>{{ error }}</li>
-                {% endfor %}
-            </ul>
+        {% if form.errors %}
+            <div id="formErrors" class="form-error-summary" role="alert">
+                <strong>Der Client wurde nicht gestartet. Bitte korrigieren:</strong>
+                <ul>
+                    {% for error in form.non_field_errors %}
+                        <li>{{ error }}</li>
+                    {% endfor %}
+                    {% for field in form %}
+                        {% for error in field.errors %}
+                            <li><label for="{{ field.id_for_label }}">{{ field.label }}</label>: {{ error }}</li>
+                        {% endfor %}
+                    {% endfor %}
+                </ul>
+            </div>
+            <script>document.addEventListener('DOMContentLoaded', function () { var e = document.getElementById('formErrors'); if (e) e.scrollIntoView({block: 'center'}); });</script>
         {% endif %}
         <div class="platform">
             <h2><i class="fas fa-desktop"></i> Select Platform</h2>
