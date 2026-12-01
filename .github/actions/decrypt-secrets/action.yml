@@ -44,5 +44,12 @@ runs:
                 if value:
                     print(f"::add-mask::{value}")
                     env_file.write(f"{key}={value}\n")
+                    # Variante fuer sed-Ersetzungen (s|alt|neu|): & und | sonst als Sonderzeichen gedeutet,
+                    # z. B. bei Links wie https://example.com/file.php?id=1&download=1
+                    if isinstance(value, str) and key in ("urlLink", "downloadLink"):
+                        sed_value = value.replace("&", "\\&").replace("|", "\\|")
+                        if sed_value != value:
+                            print(f"::add-mask::{sed_value}")
+                        env_file.write(f"{key}_sed={sed_value}\n")
         
         print(f"Successfully masked {len(secrets)} secrets.")
